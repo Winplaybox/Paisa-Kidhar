@@ -99,7 +99,7 @@ Then: copy the Play app-signing SHA-256 into `apps/mobile/public/.well-known/ass
 - API/web: Render → service → Deploys → *Rollback* to the previous deploy.
 - App: Play Console → halt staged rollout; ship the previous AAB with a higher versionCode.
 - DB: migrations are additive. To remove Paisa Kidhar entirely: `drop schema paisa cascade; drop role paisa_api;` (destroys all Paisa data — owner approval required).
-- Backups: Supabase free tier has no PITR; run `pg_dump --schema=paisa` weekly (GitHub Action with a secret DSN) if you need restorable backups.
+- Backups: Supabase free tier has no PITR; see [database backups](BACKUPS.md) for the encrypted `paisa` backup workflow and restore procedure.
 
 ## Updates after release (OTA + Play in-app update)
 

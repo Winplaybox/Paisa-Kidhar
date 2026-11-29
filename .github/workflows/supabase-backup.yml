@@ -1,0 +1,61 @@
+name: Supabase backup
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: supabase-backup
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check backup configuration
+        id: config
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          if [[ -z "$SUPABASE_DB_URL" || -z "$BACKUP_AGE_RECIPIENT" ]]; then
+            echo '::warning::Skipping backup: configure the SUPABASE_DB_URL secret and BACKUP_AGE_RECIPIENT variable.'
+            exit 0
+          fi
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      - name: Install age and fetch PostgreSQL client
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends age
+          docker pull postgres:17
+
+      - name: Dump and encrypt paisa schema
+        if: steps.config.outputs.ready == 'true'
+        shell: bash
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          archive="$RUNNER_TEMP/paisa.dump.age"
+          if ! docker run --rm --log-driver none --network host --env SUPABASE_DB_URL --env PGSSLMODE=require postgres:17 \
+            bash -c 'exec pg_dump --format=custom --compress=6 --schema=paisa --no-owner --no-privileges --dbname="$SUPABASE_DB_URL"' \
+            2>/dev/null | age --recipient "$BACKUP_AGE_RECIPIENT" --output "$archive"; then
+            rm -f "$archive"
+            echo '::error::Backup failed. Check the age recipient, connection URI, database permissions, and PostgreSQL version.'
+            exit 1
+          fi
+
+      - name: Upload encrypted backup
+        if: steps.config.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: paisa-supabase-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/paisa.dump.age
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
