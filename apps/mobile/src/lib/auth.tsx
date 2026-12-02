@@ -1,20 +1,21 @@
-import type { Session } from '@supabase/supabase-js';
+import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut as fbSignOut, updateProfile } from 'firebase/auth';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
 
 import { t as tr } from '@/i18n';
 import { api, type Profile } from './api';
-import { config } from './config';
 import { signInWithGoogle, signOutGoogle } from './google';
-import { supabase } from './supabase';
+import { auth } from './firebaseAuth';
+
+// Minimal session shape the rest of the app relies on (signed in or not, and who).
+type Session = { user: { id: string } };
 
 type AuthCtx = {
   ready: boolean;
   session: Session | null;
   profile: Profile | undefined;
   profileLoading: boolean;
-  signInWithPassword: (identifier: string, password: string) => Promise<void>;
+  signInWithPassword: (email: string, password: string) => Promise<void>;
   signUp: (name: string, email: string, password: string) => Promise<'signed_in' | 'confirm_email'>;
   signInWithGoogle: () => Promise<'ok' | 'cancelled'>;
   resetPassword: (email: string) => Promise<void>;
@@ -28,14 +29,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const qc = useQueryClient();
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
-      setSession(s);
-      if (!s) qc.clear();
-    });
-    return () => sub.subscription.unsubscribe();
-  }, [qc]);
+  useEffect(() => onAuthStateChanged(auth, (u) => {
+    // Anonymous users exist only for App Check bootstrap; they are not signed-in users of the app.
+    setSession(u && !u.isAnonymous ? { user: { id: u.uid } } : null);
+    setReady(true);
+    if (!u) qc.clear();
+  }), [qc]);
 
   const profileQ = useQuery({ queryKey: ['me', session?.user.id], queryFn: api.me, enabled: !!session, staleTime: 60_000 });
 
@@ -44,26 +43,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session,
     profile: profileQ.data,
     profileLoading: profileQ.isLoading,
-    async signInWithPassword(identifier, password) {
-      const tokens = await api.login(identifier.trim(), password);
-      const { error } = await supabase.auth.setSession({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
-      if (error) throw error;
+    async signInWithPassword(email, password) {
+      await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
     },
     async signUp(name, email, password) {
-      const emailRedirectTo = Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}/home` : `${config.webUrl}/welcome`;
-      const { data, error } = await supabase.auth.signUp({ email: email.trim().toLowerCase(), password, options: { data: { full_name: name.trim() }, emailRedirectTo } });
-      if (error) throw error;
+      const cred = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+      await updateProfile(cred.user, { displayName: name.trim() });
+      await cred.user.getIdToken(true); // refresh so the API sees the display name in the token
+      sendEmailVerification(cred.user).catch(() => undefined); // best effort; sign-in is not blocked on it
       api.track('signup_completed', { method: 'email' });
-      return data.session ? 'signed_in' : 'confirm_email';
+      return 'signed_in';
     },
     signInWithGoogle,
     async resetPassword(email) {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: `${config.webUrl}/reset-password` });
-      if (error) throw error;
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
     },
     async signOut() {
       await signOutGoogle();
-      await supabase.auth.signOut();
+      await fbSignOut(auth);
       qc.clear();
     },
   }), [ready, session, profileQ.data, profileQ.isLoading, qc]);
@@ -78,9 +75,12 @@ export function useAuth() {
 }
 
 export function friendlyAuthError(e: unknown): string {
+  const code = (e as { code?: string })?.code ?? '';
+  if (code === 'auth/email-already-in-use') return tr('auth_exists');
+  if (code === 'auth/weak-password') return tr('auth_weak');
+  if (code === 'auth/too-many-requests') return tr('auth_rate');
+  if (code === 'auth/network-request-failed') return tr('cm_offline');
+  if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(code)) return tr('auth_bad');
   const msg = e instanceof Error ? e.message : String(e);
-  if (/already registered|already been registered/i.test(msg)) return tr('auth_exists');
-  if (/password should|weak/i.test(msg)) return tr('auth_weak');
-  if (/rate limit|too many/i.test(msg)) return tr('auth_rate');
-  return msg || tr('cm_error');
+  return code ? tr('cm_error') : msg || tr('cm_error');
 }

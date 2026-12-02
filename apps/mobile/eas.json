@@ -7,9 +7,9 @@
     "base": {
       "node": "22.23.5",
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "https://hjnqoppidztraivujyii.supabase.co",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyC8PM2WGCIz2mCOAXAxSpvbadp-vyIuUS0",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:139598541085:web:4682ac4f404cf9ad93f1f4",
         "EXPO_PUBLIC_WEB_URL": "https://paisa.winplaybox.in",
-        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable__gsdneke9R6DhMRpcHeW-Q_O0J_jpJj",
         "EXPO_PUBLIC_API_URL": "https://paisa-api.winplaybox.in",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "239411206040-1rj5nc3o4tcpr7soop3cc2ur8puao88b.apps.googleusercontent.com",
         "EXPO_PUBLIC_ADS_ENABLED": "true",

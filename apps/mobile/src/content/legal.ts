@@ -17,7 +17,7 @@ WHAT WE DON'T DO
 • We don't sell personal data.
 
 WHO PROCESSES DATA FOR US
-Supabase (database & sign-in), Render (API hosting), Google (sign-in; AdMob if enabled), Dodo Payments (Premium checkout, merchant of record). Data may be processed outside India by these providers.
+Google Firebase (sign-in, crash reports and analytics), Hostinger (API and database hosting), Google (AdMob if enabled), Dodo Payments (Premium checkout, merchant of record). Data may be processed outside India by these providers.
 
 WHO CAN SEE WHAT
 • Anyone with your registry link sees your names, date, city, story, public goals, progress (if you turn it on) and confirmed blessings. Anonymous givers' names are never shown publicly.

@@ -15,12 +15,8 @@ services:
         value: 3.12.8
       - key: ENVIRONMENT
         value: production
-      - key: SUPABASE_URL
-        value: https://hjnqoppidztraivujyii.supabase.co
-      - key: SUPABASE_ANON_KEY
-        sync: false
-      - key: SUPABASE_JWT_SECRET
-        sync: false
+      - key: FIREBASE_PROJECT_ID
+        value: paisa-kidhar
       - key: DATABASE_URL
         sync: false
       - key: PLEDGE_TOKEN_SECRET
@@ -60,10 +56,10 @@ services:
         value: https://paisa-api.winplaybox.in
       - key: EXPO_PUBLIC_WEB_URL
         value: https://paisa.winplaybox.in
-      - key: EXPO_PUBLIC_SUPABASE_URL
-        value: https://hjnqoppidztraivujyii.supabase.co
-      - key: EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-        sync: false
+      - key: EXPO_PUBLIC_FIREBASE_API_KEY
+        value: AIzaSyC8PM2WGCIz2mCOAXAxSpvbadp-vyIuUS0
+      - key: EXPO_PUBLIC_FIREBASE_APP_ID
+        value: 1:139598541085:web:4682ac4f404cf9ad93f1f4
     routes:
       - type: rewrite
         source: /*
