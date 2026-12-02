@@ -13,15 +13,9 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
 
-    # Supabase (shared WinPlayBox project, isolated `paisa` schema)
-    supabase_url: str = Field(..., description="https://<ref>.supabase.co")
-    supabase_anon_key: str = Field(..., description="publishable/anon key — used only for the password grant proxy")
-    supabase_jwt_secret: str = Field("", description="legacy HS256 secret; leave empty when the project uses JWKS signing keys")
-    # Transition only: also accept sessions issued by the previous Supabase project (installed apps keep
-    # signing in there until they receive the OTA). Empty = disabled. Remove after the soak period.
-    legacy_supabase_url: str = Field("", description="previous project URL; sessions from it stay valid during the move")
-    legacy_supabase_jwt_secret: str = Field("", description="HS256 secret of the previous project, if it uses one")
-    database_url: str = Field(..., description="postgres://paisa_api.<ref>:<pw>@<pooler-host>:6543/postgres")
+    # Firebase Authentication (Google + email/password). The API only verifies Firebase ID tokens.
+    firebase_project_id: str = Field("paisa-kidhar", description="Firebase project ID; the token audience/issuer")
+    database_url: str = Field(..., description="postgresql://paisa_api:<pw>@<host>:5432/paisa")
     db_pool_min: int = 1
     db_pool_max: int = 5
 
@@ -30,7 +24,7 @@ class Settings(BaseSettings):
     cors_origins: str = "https://paisa.winplaybox.in"
     pledge_token_secret: str = Field(..., min_length=32, description="HMAC key for guest pledge tokens")
     ip_hash_salt: str = Field(..., min_length=16)
-    trusted_proxy_hops: int = Field(1, ge=0, le=5, description="reverse proxies in front of the API (Render = 1)")
+    trusted_proxy_hops: int = Field(1, ge=0, le=5, description="reverse proxies in front of the API (Caddy/nginx = 1)")
 
     # Firebase App Check (Play Integrity). monitor = log only; enforce = reject Android requests without a valid token.
     app_check_mode: Literal["off", "monitor", "enforce"] = "monitor"
@@ -48,7 +42,7 @@ class Settings(BaseSettings):
     checkout_return_url: str = "https://paisa.winplaybox.in/billing/return"
     admob_rewarded_ad_unit_id: str = Field("", pattern=r"^(?:ca-app-pub-[0-9]+/[0-9]+)?$")
 
-    @field_validator("supabase_url", "public_web_url", "checkout_return_url")
+    @field_validator("public_web_url", "checkout_return_url")
     @classmethod
     def _https(cls, v: str) -> str:
         v = v.rstrip("/")

@@ -1,4 +1,4 @@
-"""Identity: email-or-username password login (proxied so emails are never exposed), profile + auto username."""
+"""Identity: profile + auto username. Sign-in itself (Google, email/password) is Firebase Auth on the client."""
 from __future__ import annotations
 
 import asyncpg
@@ -6,50 +6,17 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ... import domain
-from ...core.errors import AppError, Conflict, Unauthorized
+from ...core.errors import AppError, Conflict
 from ...core.security import Identity, current_identity, rate_limit
-from ..deps import audit, http, pool, rec, settings
+from ..deps import audit, pool, rec
 
 router = APIRouter(prefix="/v1", tags=["auth"])
-
-
-class LoginIn(BaseModel):
-    identifier: str = Field(min_length=3, max_length=254, description="email or username")
-    password: str = Field(min_length=6, max_length=128)
 
 
 class ProfilePatch(BaseModel):
     display_name: str | None = Field(default=None, max_length=80)
     username: str | None = Field(default=None, max_length=24)
     locale: str | None = Field(default=None, max_length=10)
-
-
-BAD_CREDENTIALS = "Incorrect email/username or password."
-
-
-@router.post("/auth/login", dependencies=[rate_limit("login", 10, 300)])
-async def login(body: LoginIn, db=Depends(pool), cfg=Depends(settings), client=Depends(http)):
-    ident = body.identifier.strip()
-    if "@" in ident:
-        email = ident.lower()
-    else:
-        email = await db.fetchval("select email from paisa.profiles where username = $1", ident.lower())
-        if not email:
-            raise Unauthorized(BAD_CREDENTIALS)
-    res = await client.post(f"{cfg.supabase_url}/auth/v1/token?grant_type=password",
-                            headers={"apikey": cfg.supabase_anon_key, "content-type": "application/json"},
-                            json={"email": email, "password": body.password})
-    if res.status_code == 400 or res.status_code == 401:
-        data = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}
-        if "confirm" in str(data.get("msg") or data.get("error_description") or data.get("message") or "").lower():
-            raise AppError("Please confirm your email first — check your inbox.", code="email_not_confirmed", status=403)
-        raise Unauthorized(BAD_CREDENTIALS)
-    if res.status_code == 429:
-        raise AppError("Too many attempts. Please wait a minute.", code="rate_limited", status=429)
-    if res.status_code != 200:
-        raise AppError("Sign-in is temporarily unavailable.", code="auth_unavailable", status=503)
-    s = res.json()
-    return {k: s.get(k) for k in ("access_token", "refresh_token", "expires_in", "expires_at", "token_type")}
 
 
 async def ensure_profile(db: asyncpg.Pool, ident: Identity) -> asyncpg.Record:
