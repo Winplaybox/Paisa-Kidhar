@@ -1,21 +1,8 @@
-# Manual: build the production AAB and submit it to Google Play INTERNAL testing as a DRAFT.
-# Uses the Google service-account key stored in Expo (account credentials), so no local JSON file is needed.
-# Run from the Expo dashboard on `main`, or: eas workflow:run submit-android.yml
-# Never publishes to production: track=internal, releaseStatus=draft (see `submit.internal` in eas.json).
-name: Build and submit Android to Play internal testing
-
+name: Submit Android build to Google Play (internal)
 jobs:
-  build_android:
-    name: Build Android production AAB
-    type: build
-    params:
-      platform: android
-      profile: production
-
-  submit_android:
-    name: Submit to Play internal (draft)
-    needs: [build_android]
+  submit:
     type: submit
     params:
-      build_id: ${{ needs.build_android.outputs.build_id }}
-      profile: internal
+      platform: android
+      build_id: 09decb52-3633-4958-9480-323033c23db1
+      profile: production
