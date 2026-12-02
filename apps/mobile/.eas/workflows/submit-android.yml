@@ -5,4 +5,4 @@ jobs:
     params:
       platform: android
       build_id: 09decb52-3633-4958-9480-323033c23db1
-      profile: production
+      profile: internal
