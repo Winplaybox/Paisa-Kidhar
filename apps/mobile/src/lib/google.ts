@@ -1,11 +1,17 @@
-// Web: Supabase OAuth redirect (PKCE). The session is picked up on return by detectSessionInUrl.
-import { supabase } from './supabase';
+// Web: Firebase popup sign-in with Google.
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+
+import { auth } from './firebaseAuth';
 
 export async function signInWithGoogle(): Promise<'ok' | 'cancelled'> {
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}/home` : undefined;
-  const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
-  if (error) throw error;
-  return 'ok';
+  try {
+    await signInWithPopup(auth, new GoogleAuthProvider());
+    return 'ok';
+  } catch (e) {
+    const code = (e as { code?: string })?.code;
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return 'cancelled';
+    throw e;
+  }
 }
 
 export async function signOutGoogle() {}

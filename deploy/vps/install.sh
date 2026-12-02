@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Paisa Kidhar API on the Hostinger VPS (Docker, bound to 127.0.0.1 only; existing sites are not touched).
-# Needs: DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, DOMAIN; optional LEGACY_SUPABASE_URL. Source: ./apps/api or $PAISA_BUNDLE (tar.gz).
+# Paisa Kidhar on the Hostinger VPS: self-hosted Postgres + Adminer (DB GUI) + the API, all in Docker, bound to 127.0.0.1.
+# Existing sites are not touched. Re-runnable: secrets and data are kept; the API image is rebuilt and migrations are applied once each.
+# Needs: DOMAIN (API host). Optional: ADMINER_DOMAIN (DB GUI behind HTTPS + basic auth), BACKUP_AGE_RECIPIENT (age public key),
+#        PAISA_BUNDLE (tar.gz with apps/api, supabase/migrations, deploy/vps; default = this checkout).
 set -euo pipefail
-: "${DATABASE_URL:?}" "${SUPABASE_URL:?}" "${SUPABASE_ANON_KEY:?}" "${DOMAIN:?}"
-BASE=/opt/paisa-api; NAME=paisa-api; mkdir -p "$BASE"; cd "$BASE"
+: "${DOMAIN:?}"
+BASE=/opt/paisa-api; DBDIR=/opt/paisa-db; NAME=paisa-api
+mkdir -p "$BASE" "$DBDIR"; cd "$BASE"
 log(){ printf '\n== %s\n' "$*"; }
 
 log "Docker"
@@ -12,18 +15,33 @@ systemctl enable --now docker >/dev/null 2>&1 || true
 
 log "Source"
 rm -rf src && mkdir src
-if [ -n "${PAISA_BUNDLE:-}" ] && [ -f "$PAISA_BUNDLE" ]; then tar xzf "$PAISA_BUNDLE" -C src; else cp -r "$(dirname "$0")/../../apps/api/." src/; fi
+if [ -n "${PAISA_BUNDLE:-}" ] && [ -f "$PAISA_BUNDLE" ]; then tar xzf "$PAISA_BUNDLE" -C src; else cp -r "$(dirname "$0")/../../." src/; fi
+for p in apps/api supabase/migrations deploy/vps/db; do [ -d "src/$p" ] || { echo "bundle is missing $p"; exit 1; }; done
 
-log ".env (kept if it already exists, so secrets stay stable across re-runs)"
+log "Database (Postgres 16 + Adminer)"
+mkdir -p "$DBDIR/data"; cp src/deploy/vps/db/docker-compose.yml src/deploy/vps/db/backup.sh "$DBDIR/"; chmod +x "$DBDIR/backup.sh"
+if [ ! -f "$DBDIR/.env" ]; then
+  umask 077
+  printf 'POSTGRES_PASSWORD=%s\nPAISA_API_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > "$DBDIR/.env"
+fi
+chmod 600 "$DBDIR/.env"
+# shellcheck disable=SC1091
+set -a; . "$DBDIR/.env"; set +a
+( cd "$DBDIR" && docker compose up -d )
+for i in $(seq 1 40); do docker exec paisa-db pg_isready -U postgres -d paisa >/dev/null 2>&1 && break; sleep 2; [ "$i" = 40 ] && { docker logs --tail 40 paisa-db; echo "Postgres did not start"; exit 1; }; done
+PSQL="docker exec -i paisa-db psql -U postgres -d paisa -v ON_ERROR_STOP=1"; export PSQL
+$PSQL -q < src/deploy/vps/db/00-bootstrap.sql
+bash src/deploy/vps/db/migrate.sh src/supabase/migrations
+# The password reaches psql over stdin, never via argv.
+printf "alter role paisa_api with login password '%s';\n" "$PAISA_API_PASSWORD" | $PSQL -q
+
+log ".env for the API (kept if it already exists, so secrets stay stable across re-runs)"
 if [ ! -f .env ]; then
   umask 077
   cat > .env <<ENV
 ENVIRONMENT=production
-SUPABASE_URL=$SUPABASE_URL
-SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY
-SUPABASE_JWT_SECRET=
-LEGACY_SUPABASE_URL=${LEGACY_SUPABASE_URL:-}
-DATABASE_URL=$DATABASE_URL
+FIREBASE_PROJECT_ID=paisa-kidhar
+DATABASE_URL=postgresql://paisa_api:$PAISA_API_PASSWORD@paisa-db:5432/paisa
 PLEDGE_TOKEN_SECRET=$(openssl rand -hex 32)
 IP_HASH_SALT=$(openssl rand -hex 16)
 TRUSTED_PROXY_HOPS=1
@@ -34,18 +52,37 @@ PAYMENTS_ENABLED=false
 DODO_PAYMENTS_ENVIRONMENT=test_mode
 CHECKOUT_RETURN_URL=https://paisa.winplaybox.in/billing/return
 ENV
+else
+  # Upgrade path from the Supabase-era .env: drop dead keys, point at the local database.
+  sed -i '/^SUPABASE_/d;/^LEGACY_SUPABASE_/d' .env
+  grep -q '^FIREBASE_PROJECT_ID=' .env || echo 'FIREBASE_PROJECT_ID=paisa-kidhar' >> .env
+  sed -i "s#^DATABASE_URL=.*#DATABASE_URL=postgresql://paisa_api:$PAISA_API_PASSWORD@paisa-db:5432/paisa#" .env
 fi
 chmod 600 .env
 
 log "Pick a free local port"
-PORT=8100; while ss -ltn "sport = :$PORT" | grep -q LISTEN; do PORT=$((PORT+1)); done
-echo "using 127.0.0.1:$PORT"
+if [ -f port ] && docker ps --format '{{.Names}}' | grep -qx "$NAME"; then PORT=$(cat port)
+else PORT=8100; while ss -ltn "sport = :$PORT" | grep -q LISTEN; do PORT=$((PORT+1)); done; fi
+echo "$PORT" > port; echo "using 127.0.0.1:$PORT"
 
 log "Build + run"
-docker build -t "$NAME" src
+docker build -t "$NAME" src/apps/api
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker run -d --name "$NAME" --restart unless-stopped -p "127.0.0.1:$PORT:8000" --env-file .env --memory 512m "$NAME" >/dev/null
-for i in $(seq 1 30); do curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && { echo "API healthy"; break; }; sleep 2; [ "$i" = 30 ] && { docker logs --tail 50 "$NAME"; echo "API did not become healthy"; exit 1; }; done
+docker run -d --name "$NAME" --restart unless-stopped --network paisa-net -p "127.0.0.1:$PORT:8000" --env-file .env --memory 512m "$NAME" >/dev/null
+for i in $(seq 1 30); do curl -fsS "http://127.0.0.1:$PORT/readyz" >/dev/null 2>&1 && { echo "API healthy (db reachable)"; break; }; sleep 2; [ "$i" = 30 ] && { docker logs --tail 50 "$NAME"; echo "API did not become ready"; exit 1; }; done
+
+log "Cron: nightly backup + 5-minute watchdog (replaces the GitHub Actions backup)"
+cp src/deploy/vps/watchdog.sh /usr/local/bin/paisa-watchdog; chmod +x /usr/local/bin/paisa-watchdog
+cat > /etc/cron.d/paisa-kidhar <<CRON
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+BACKUP_AGE_RECIPIENT=${BACKUP_AGE_RECIPIENT:-}
+23 2 * * * root $DBDIR/backup.sh >> /var/log/paisa-backup.log 2>&1
+*/5 * * * * root /usr/local/bin/paisa-watchdog
+CRON
+chmod 644 /etc/cron.d/paisa-kidhar
+[ -z "${BACKUP_AGE_RECIPIENT:-}" ] || command -v age >/dev/null || apt-get install -y -qq age >/dev/null 2>&1 || true
+"$DBDIR/backup.sh" || echo "first backup failed (see above)"
 
 log "HTTPS in front of it ($DOMAIN)"
 if systemctl is-active --quiet caddy 2>/dev/null; then
@@ -71,6 +108,17 @@ else
   apt-get install -y -qq caddy
   printf '%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOMAIN" "$PORT" > /etc/caddy/Caddyfile
   systemctl enable --now caddy && systemctl reload caddy && echo "Caddy installed for $DOMAIN"
+fi
+
+if [ -n "${ADMINER_DOMAIN:-}" ] && systemctl is-active --quiet caddy 2>/dev/null; then
+  log "Adminer behind HTTPS + basic auth ($ADMINER_DOMAIN)"
+  CF=/etc/caddy/Caddyfile
+  if ! grep -q "^$ADMINER_DOMAIN" "$CF"; then
+    AP=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20); HASH=$(caddy hash-password --plaintext "$AP")
+    printf '\n%s {\n\tbasicauth {\n\t\tadmin %s\n\t}\n\treverse_proxy 127.0.0.1:8081\n}\n' "$ADMINER_DOMAIN" "$HASH" >> "$CF"
+    caddy validate --config "$CF" && systemctl reload caddy
+    echo "ADMINER LOGIN (shown once): user=admin password=$AP  -> then in Adminer: System=PostgreSQL, Server=paisa-db, user=postgres, password=POSTGRES_PASSWORD from $DBDIR/.env, DB=paisa"
+  fi
 fi
 
 log "Check"

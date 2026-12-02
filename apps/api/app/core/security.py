@@ -1,10 +1,11 @@
-"""Supabase JWT verification, request identity, rate limiting, pledge tokens."""
+"""Firebase ID-token verification, request identity, rate limiting, pledge tokens."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import hmac
 import time
+import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
 
@@ -22,61 +23,48 @@ class Identity:
     name: str | None
 
 
-class _Issuer:
-    """Verification material for one Supabase project."""
+# Firebase user ids are opaque strings; the schema keys everything by uuid. A fixed-namespace uuid5 gives every
+# Firebase uid one stable uuid, so the data model and all queries stay unchanged.
+_UID_NAMESPACE = uuid.UUID("6f1c2b9e-4a53-4d0e-9a7b-3d2f8c1e5a40")
+FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
 
-    def __init__(self, base_url: str, hs_secret: str):
-        self.issuer = f"{base_url}/auth/v1"
-        self.hs_secret = hs_secret
-        self.jwks = jwt.PyJWKClient(f"{base_url}/auth/v1/.well-known/jwks.json", cache_keys=True, lifespan=3600)
+
+def user_uuid(firebase_uid: str) -> str:
+    return str(uuid.uuid5(_UID_NAMESPACE, firebase_uid))
 
 
 class JwtVerifier:
-    """One per process (created in lifespan). Supports JWKS (asymmetric) and legacy HS256 projects.
+    """Verifies Firebase ID tokens (RS256, Google securetoken keys). One per process (created in create_app).
 
-    During a project move it also accepts the previous project's sessions (legacy_supabase_url). The
-    token's own `iss` only selects which configured issuer to verify against; the signature and the
-    issuer are still checked, so an unknown issuer is rejected.
+    Checks signature, expiry, audience == project id and issuer == securetoken.google.com/<project>.
+    Anonymous Firebase sessions (used only for App Check bootstrap) are not accepted as users.
     """
 
-    def __init__(self, settings: Settings):
-        self._issuers: dict[str, _Issuer] = {}
-        primary = _Issuer(settings.supabase_url, settings.supabase_jwt_secret)
-        self._issuers[primary.issuer] = primary
-        if settings.legacy_supabase_url:
-            legacy = _Issuer(settings.legacy_supabase_url, settings.legacy_supabase_jwt_secret)
-            self._issuers[legacy.issuer] = legacy
-        self._primary = primary
+    def __init__(self, settings: Settings, key_provider=None):
+        self._project = settings.firebase_project_id
+        self._jwks = jwt.PyJWKClient(FIREBASE_JWKS_URL, cache_keys=True, lifespan=3600)
+        self.key_provider = key_provider  # tests inject a local key; production uses Google's JWKS
 
-    def _select(self, token: str) -> _Issuer:
-        iss = jwt.decode(token, options={"verify_signature": False}).get("iss")
-        return self._issuers.get(iss, self._primary)
+    async def _key(self, token: str):
+        if self.key_provider:
+            return await self.key_provider(token)
+        return (await asyncio.to_thread(self._jwks.get_signing_key_from_jwt, token)).key
 
     async def verify(self, token: str) -> Identity:
         try:
-            header = jwt.get_unverified_header(token)
-            alg = header.get("alg", "")
-            issuer = self._select(token)
-            if alg == "HS256":
-                if not issuer.hs_secret:
-                    raise Unauthorized("Session not accepted.")
-                key = issuer.hs_secret
-            elif alg in ("RS256", "ES256"):
-                signing_key = await asyncio.to_thread(issuer.jwks.get_signing_key_from_jwt, token)
-                key = signing_key.key
-            else:
+            if jwt.get_unverified_header(token).get("alg") != "RS256":
                 raise Unauthorized("Session not accepted.")
-            claims = jwt.decode(token, key, algorithms=[alg], audience="authenticated", issuer=issuer.issuer,
+            claims = jwt.decode(token, await self._key(token), algorithms=["RS256"], audience=self._project,
+                                issuer=f"https://securetoken.google.com/{self._project}",
                                 options={"require": ["exp", "sub", "iat"]}, leeway=30)
         except Unauthorized:
             raise
         except jwt.PyJWTError as exc:
             raise Unauthorized("Your session has expired. Please sign in again.") from exc
-        if claims.get("role") != "authenticated":
+        uid = str(claims.get("sub") or "")
+        if not uid or len(uid) > 128 or (claims.get("firebase") or {}).get("sign_in_provider") == "anonymous":
             raise Unauthorized("Session not accepted.")
-        meta = claims.get("user_metadata") or {}
-        return Identity(user_id=str(claims["sub"]), email=claims.get("email"),
-                        name=meta.get("full_name") or meta.get("name"))
+        return Identity(user_id=user_uuid(uid), email=claims.get("email"), name=claims.get("name"))
 
 
 def _bearer(request: Request) -> str | None:
@@ -103,7 +91,7 @@ async def require_admin(request: Request, ident: Identity = Depends(current_iden
 
 
 class RateLimiter:
-    """Sliding-window limiter, per process. Good for a single Render instance; swap for Redis if scaled out."""
+    """Sliding-window limiter, per process. Good for a single API instance; swap for Redis if scaled out."""
 
     def __init__(self) -> None:
         self._hits: dict[str, deque[float]] = defaultdict(deque)

@@ -25,8 +25,8 @@
   "wel_agree_end": ".",
   "si_title": "Welcome back",
   "si_sub": "Sign in with your email or your Paisa Kidhar username.",
-  "si_err": "Enter your email or username and password.",
-  "si_id": "Email or username",
+  "si_err": "Enter a valid email and your password.",
+  "si_id": "Email",
   "si_show": "Show password",
   "si_hide": "Hide password",
   "si_forgot": "Forgot password?",
@@ -476,5 +476,6 @@
   "ret_countdown": "{n} days to your wedding",
   "ret_today": "Happy wedding day!",
   "ret_streak": "{n}-day streak",
-  "gf_share_cta": "Share registry link"
+  "gf_share_cta": "Share registry link",
+  "auth_bad": "Incorrect email or password."
 }

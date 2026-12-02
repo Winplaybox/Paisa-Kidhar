@@ -54,7 +54,7 @@ def create_app(settings: Settings | None = None, *, pool_factory=None, http_fact
         if pool_factory:
             app.state.pool = await pool_factory()
         else:
-            # statement_cache_size=0 → compatible with Supabase transaction pooler (port 6543)
+            # statement_cache_size=0 keeps the pool compatible with a transaction pooler (pgbouncer) if one is ever added
             app.state.pool = await asyncpg.create_pool(settings.database_url, min_size=settings.db_pool_min,
                                                        max_size=settings.db_pool_max, statement_cache_size=0,
                                                        command_timeout=10, init=_init_conn)

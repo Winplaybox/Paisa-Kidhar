@@ -1,8 +1,10 @@
-// Native Google sign-in → Supabase signInWithIdToken (no browser redirect, no secrets in the app).
+// Native Google sign-in → Firebase credential (no browser redirect, no secrets in the app).
 import { GoogleSignin, isCancelledResponse, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
 
+import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
+
 import { config } from './config';
-import { supabase } from './supabase';
+import { auth } from './firebaseAuth';
 
 let configured = false;
 
@@ -18,8 +20,7 @@ export async function signInWithGoogle(): Promise<'ok' | 'cancelled'> {
     if (isCancelledResponse(res)) return 'cancelled';
     const idToken = res.data.idToken;
     if (!idToken) throw new Error('Google did not return a sign-in token.');
-    const { error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: idToken });
-    if (error) throw error;
+    await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
     return 'ok';
   } catch (e) {
     if (isErrorWithCode(e)) {

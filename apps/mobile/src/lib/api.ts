@@ -1,10 +1,10 @@
-// The ONE typed API client. Attaches the Supabase access token; normalises errors.
+// The ONE typed API client. Attaches the Firebase ID token; normalises errors.
 import { t as tr } from '@/i18n';
 import { Platform } from 'react-native';
 
 import { config } from './config';
 import { appCheckToken, logEvent } from './firebase';
-import { supabase } from './supabase';
+import { auth as firebaseAuth } from './firebaseAuth';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) {
@@ -23,8 +23,9 @@ async function request<T>(path: string, { method = 'GET', body, auth = true, hea
     if (ac) h['x-firebase-appcheck'] = ac;
   }
   if (auth) {
-    const { data } = await supabase.auth.getSession();
-    if (data.session) h.authorization = `Bearer ${data.session.access_token}`;
+    // getIdToken() returns the cached token and transparently refreshes it when it is about to expire.
+    const token = await firebaseAuth.currentUser?.getIdToken().catch(() => null);
+    if (token) h.authorization = `Bearer ${token}`;
   }
   // Idempotent reads get a couple of quick retries on a network-level failure (cold start, brief blip,
   // flaky mobile data) so the UI doesn't drop straight into an error state. Writes are never retried.
@@ -111,8 +112,6 @@ const q = (params: Record<string, string | undefined>) => {
 };
 
 export const api = {
-  login: (identifier: string, password: string) =>
-    request<{ access_token: string; refresh_token: string }>('/v1/auth/login', { method: 'POST', body: { identifier, password }, auth: false }),
   usernameAvailable: (u: string) => request<{ available: boolean; reason?: string }>(`/v1/auth/username-available${q({ u })}`, { auth: false }),
   me: () => request<Profile>('/v1/me'),
   updateMe: (body: Partial<Pick<Profile, 'username' | 'display_name'>>) => request<Profile>('/v1/me', { method: 'PATCH', body }),

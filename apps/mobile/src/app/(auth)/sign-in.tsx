@@ -6,14 +6,13 @@ import { GoogleButton } from '@/components/GoogleButton';
 import { Banner, Button, Field, OrDivider, Row, Screen, Text } from '@/design-system/components';
 import { useTheme } from '@/design-system/ThemeProvider';
 import { useI18n } from '@/i18n';
-import { ApiError } from '@/lib/api';
 import { friendlyAuthError, useAuth } from '@/lib/auth';
 
 export default function SignIn() {
   const t = useTheme();
   const { t: tx } = useI18n();
   const { signInWithPassword } = useAuth();
-  const [identifier, setIdentifier] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -21,13 +20,13 @@ export default function SignIn() {
 
   const submit = async () => {
     setErr(null);
-    if (identifier.trim().length < 3 || password.length < 6) { setErr(tx('si_err')); return; }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim()) || password.length < 6) { setErr(tx('si_err')); return; }
     setBusy(true);
     try {
-      await signInWithPassword(identifier, password);
+      await signInWithPassword(email, password);
       router.replace('/home');
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : friendlyAuthError(e));
+      setErr(friendlyAuthError(e));
     } finally { setBusy(false); }
   };
 
@@ -39,8 +38,8 @@ export default function SignIn() {
       <GoogleButton onError={setErr} />
       <OrDivider />
       <View style={{ gap: t.space.lg }}>
-        <Field label={tx('si_id')} value={identifier} onChangeText={setIdentifier} autoCapitalize="none" autoCorrect={false}
-          autoComplete="username" textContentType="username" placeholder="riya@gmail.com or riya_sharma" returnKeyType="next" />
+        <Field label={tx('si_id')} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address"
+          autoComplete="email" textContentType="emailAddress" placeholder="riya@gmail.com" returnKeyType="next" />
         <Field label={tx('common_password')} value={password} onChangeText={setPassword} secureTextEntry={!show} autoComplete="current-password"
           textContentType="password" placeholder="••••••••" returnKeyType="go" onSubmitEditing={submit} />
         <Row style={{ justifyContent: 'space-between' }}>

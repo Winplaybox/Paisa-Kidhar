@@ -6,10 +6,15 @@ function req(name: string, value: string | undefined, fallback?: string): string
 }
 
 export const config = {
-  supabaseUrl: req('EXPO_PUBLIC_SUPABASE_URL', process.env.EXPO_PUBLIC_SUPABASE_URL, 'https://hjnqoppidztraivujyii.supabase.co'),
-  supabaseKey: req('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY', process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'sb_publishable__gsdneke9R6DhMRpcHeW-Q_O0J_jpJj'),
   apiUrl: req('EXPO_PUBLIC_API_URL', process.env.EXPO_PUBLIC_API_URL, 'https://paisa-api.winplaybox.in'),
   webUrl: req('EXPO_PUBLIC_WEB_URL', process.env.EXPO_PUBLIC_WEB_URL, 'https://paisa.winplaybox.in'),
+  // Firebase web config: public client identifiers (not secrets); access is enforced by Firebase Auth rules + our API.
+  firebase: {
+    apiKey: req('EXPO_PUBLIC_FIREBASE_API_KEY', process.env.EXPO_PUBLIC_FIREBASE_API_KEY, 'AIzaSyC8PM2WGCIz2mCOAXAxSpvbadp-vyIuUS0'),
+    authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ?? 'paisa-kidhar.firebaseapp.com',
+    projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID ?? 'paisa-kidhar',
+    appId: req('EXPO_PUBLIC_FIREBASE_APP_ID', process.env.EXPO_PUBLIC_FIREBASE_APP_ID, '1:139598541085:web:4682ac4f404cf9ad93f1f4'),
+  },
   googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '',
   adsEnabled: process.env.EXPO_PUBLIC_ADS_ENABLED === 'true',
   admob: {

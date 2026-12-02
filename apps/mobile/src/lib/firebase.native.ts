@@ -1,4 +1,4 @@
-// Firebase on Android: App Check (Play Integrity attestation), Crashlytics, Analytics. Auth stays on Supabase.
+// Firebase on Android: App Check (Play Integrity attestation), Crashlytics, Analytics. Sign-in is Firebase Auth (JS SDK, see lib/firebaseAuth.ts).
 import { getApp } from '@react-native-firebase/app';
 import { getAnalytics, logEvent as fbLogEvent } from '@react-native-firebase/analytics';
 import { getToken, initializeAppCheck, ReactNativeFirebaseAppCheckProvider, type AppCheck } from '@react-native-firebase/app-check';

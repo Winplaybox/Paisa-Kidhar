@@ -66,20 +66,6 @@ async def test_username_change_and_conflict(client, make_user):
     assert avail["available"] is False
 
 
-async def test_login_with_username_or_email(client, make_user, upstream):
-    u = await make_user("Login User")
-    me = (await client.get("/v1/me", headers=u["h"])).json()
-    upstream.users[u["email"]] = "correct-horse"
-    r = await client.post("/v1/auth/login", json={"identifier": me["username"], "password": "correct-horse"})
-    assert r.status_code == 200 and r.json()["access_token"] == "at"
-    r = await client.post("/v1/auth/login", json={"identifier": u["email"].upper(), "password": "correct-horse"})
-    assert r.status_code == 200
-    bad = await client.post("/v1/auth/login", json={"identifier": me["username"], "password": "wrong-pass"})
-    unknown = await client.post("/v1/auth/login", json={"identifier": "nobody_here", "password": "wrong-pass"})
-    assert bad.status_code == unknown.status_code == 401
-    assert bad.json()["error"]["message"] == unknown.json()["error"]["message"]  # no user enumeration
-
-
 async def test_registry_isolation_between_owners(client, make_user):
     owner, other = await make_user(), await make_user()
     reg = await _registry(client, owner)
