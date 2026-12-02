@@ -1,0 +1,38 @@
+# Paisa Kidhar database: Postgres 16 + Adminer (browser GUI, the phpMyAdmin equivalent).
+# Both listen on 127.0.0.1 only; the API reaches Postgres over the private `paisa-net` network.
+name: paisa-db
+services:
+  db:
+    image: postgres:16
+    container_name: paisa-db
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: paisa
+    volumes:
+      - ./data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks: [paisa-net]
+    shm_size: 128mb
+    command: ["postgres", "-c", "max_connections=60", "-c", "shared_buffers=128MB", "-c", "log_min_duration_statement=1000"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d paisa"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  adminer:
+    image: adminer:4
+    container_name: paisa-adminer
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: paisa-db
+      ADMINER_DESIGN: pepa-linha
+    ports:
+      - "127.0.0.1:8081:8080"
+    networks: [paisa-net]
+    depends_on: [db]
+networks:
+  paisa-net:
+    name: paisa-net

@@ -1,6 +1,6 @@
 # Deploy runbook — Paisa Kidhar
 
-Production runs on Hostinger (VPS API and static web), Supabase (Auth and the isolated `paisa` schema), and EAS for Android builds. The former Render deployment is not the production target.
+Production runs on Hostinger (VPS: API + self-hosted Postgres + Adminer, and the static web), Firebase Auth (sign-in), and EAS for Android builds. Supabase and Render are no longer used.
 
 - API: https://paisa-api.winplaybox.in/readyz checks database readiness.
 - Web: https://paisa.winplaybox.in uses a `.htaccess` SPA rewrite.
@@ -26,30 +26,27 @@ bash scripts/check-web-release.sh
 
 A successful check confirms that the web host serves the exact verification files, not the SPA fallback HTML, and that the API is ready. Open a registry share link and the [privacy policy](https://paisa.winplaybox.in/legal/privacy) in a browser to verify deep links. If the release breaks, redeploy the previous known-good archive.
 
-## 1. Database role (one-time, Supabase SQL editor)
+## 1. VPS: database + API (one command, re-runnable)
 
-The API connects as the least-privileged role `paisa_api` (created by the migration as `NOLOGIN`). Enable login with a strong password:
+`deploy/vps/install.sh` (run as root on the VPS) installs Docker, Postgres 16 + Adminer (`/opt/paisa-db`, both on 127.0.0.1), applies `deploy/vps/db/00-bootstrap.sql` and every `supabase/migrations/*.sql` once, sets the `paisa_api` role password, builds and runs the API on the private `paisa-net` network, puts Caddy/nginx in front, and installs the cron jobs (nightly backup, 5-minute watchdog; see [BACKUPS.md](BACKUPS.md)).
 
-```sql
-alter role paisa_api with login password '<generate: openssl rand -base64 32>';
+```bash
+DOMAIN=paisa-api.winplaybox.in ADMINER_DOMAIN=db.paisa.winplaybox.in bash deploy/vps/install.sh
 ```
 
-`DATABASE_URL` for the VPS API (transaction pooler, port 6543):
-`postgresql://paisa_api.xatbfyiytcnogfbtfsym:<password>@<pooler-host>:6543/postgres`
-(Dashboard → Connect → Transaction pooler shows the exact host.)
+`ADMINER_DOMAIN` is optional (needs Caddy and a DNS A record): it serves Adminer over HTTPS with basic auth and prints the login once. Without it, reach Adminer through `ssh -L 8081:127.0.0.1:8081 root@<vps>` then http://localhost:8081 (System: PostgreSQL, Server: `paisa-db`, user `postgres`, password `POSTGRES_PASSWORD` in `/opt/paisa-db/.env`, database `paisa`).
 
-Grant yourself admin (only way to become admin):
+Grant yourself admin (only way to become admin). Sign in once in the app first (that creates your row), then in Adminer's SQL command:
 ```sql
 insert into paisa.user_roles(user_id, role)
-select id, 'admin' from auth.users where email = '<your google email>';
+select user_id, 'admin' from paisa.profiles where email = '<your google email>';
 ```
 
-## 2. Supabase Auth settings (Dashboard → Authentication)
+## 2. Firebase Auth settings (console.firebase.google.com → paisa-kidhar → Authentication)
 
-- **Providers → Email**: enabled (already). Turn on *Confirm email* and *Leaked password protection* (advisor currently flags it off).
-- **Providers → Google**: enabled (already). Under *Client IDs*, add the **Web** OAuth client ID used as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (native Android sign-in sends an ID token with that audience).
-- **URL configuration → Redirect URLs**: add `https://paisa.winplaybox.in/**` and `http://localhost:8081/**`.
-- **JWT**: if the project still uses the legacy HS256 secret, copy it to the API's `SUPABASE_JWT_SECRET`; with the newer asymmetric signing keys leave it empty (the API reads JWKS).
+- **Sign-in method → Email/Password**: enabled. **Google**: enabled, and under *Safelist client IDs from external projects* add the **Web** OAuth client ID used as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (native sign-in sends an ID token with that audience).
+- **Settings → Authorized domains**: `paisa.winplaybox.in` (for web popup sign-in).
+- The API verifies Firebase ID tokens against Google's public keys (`FIREBASE_PROJECT_ID`); no secret is needed.
 
 ## 3. Google Cloud (OAuth for Android)
 
@@ -60,22 +57,14 @@ Google Cloud → APIs & Services → Credentials (same project as your existing 
    - the Play **app signing** key (Play Console → Setup → App signing) once the app exists in Play.
    No client secret goes in the app.
 
-## 4. Render (legacy alternative, not production)
-
-1. Render → New → Blueprint → connect `Winplaybox/Paisa-Kidhar` → it reads `render.yaml` (API in Singapore + static web).
-2. Fill the `sync:false` env vars: `DATABASE_URL`, `SUPABASE_ANON_KEY` (publishable key), `SUPABASE_JWT_SECRET` (if HS256), `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-3. Custom domain for the web service: `paisa.winplaybox.in` → add the CNAME Render shows in your DNS (cPanel zone editor).
-4. Verify: `https://paisa-kidhar-registry-api.onrender.com/readyz` → `{"ok":true}`; open `https://paisa.winplaybox.in`.
-5. Free-tier note: the API sleeps after 15 min idle (~50 s cold start). The app shows a friendly "server is waking up" retry message. A free uptime pinger on `/healthz` every 10 min avoids it.
-
-## 5. Dodo Payments (digital products only — never guest gifts)
+## 4. Dodo Payments (digital products only — never guest gifts)
 
 1. Dodo dashboard (**test mode** first) → Products → create one-time product *Premium Registry*, ₹499, digital.
 2. Developer → API keys → `DODO_PAYMENTS_API_KEY`. Developer → Webhooks → production endpoint `https://paisa-api.winplaybox.in/v1/webhooks/dodo`, events `payment.succeeded`, `payment.failed`, `payment.cancelled`, `refund.succeeded` → signing secret → `DODO_PAYMENTS_WEBHOOK_KEY`.
 3. In a test environment, set `DODO_PREMIUM_PRODUCT_ID` and `PAYMENTS_ENABLED=true`. Use a test payment and confirm the registry turns Premium.
 4. After owner approval for live payments, configure the matching live credentials, webhook and product IDs on the VPS API with `DODO_PAYMENTS_ENVIRONMENT=live_mode`. Events are filtered by `metadata.app`.
 
-## 6. Android build & Play (EAS)
+## 5. Android build & Play (EAS)
 
 ### Rewarded Shagun Cards and web ads
 
@@ -94,12 +83,12 @@ First Play upload must be manual (Play Console → Create app → Internal testi
 
 Then: copy the Play app-signing SHA-256 into `apps/mobile/public/.well-known/assetlinks.json` and redeploy web (makes `paisa.winplaybox.in/r/...` links open the app).
 
-## 7. Rollback
+## 6. Rollback
 
-- API/web: Render → service → Deploys → *Rollback* to the previous deploy.
+- API: re-run `deploy/vps/install.sh` from the previous known-good commit (data and secrets are kept). Web: redeploy the previous `site.zip`.
 - App: Play Console → halt staged rollout; ship the previous AAB with a higher versionCode.
 - DB: migrations are additive. To remove Paisa Kidhar entirely: `drop schema paisa cascade; drop role paisa_api;` (destroys all Paisa data — owner approval required).
-- Backups: Supabase free tier has no PITR; see [database backups](BACKUPS.md) for the encrypted `paisa` backup workflow and restore procedure.
+- Backups: nightly `pg_dump` by cron on the VPS; see [database backups](BACKUPS.md) for restore. Take a VPS snapshot too.
 
 ## Updates after release (OTA + Play in-app update)
 
@@ -112,7 +101,7 @@ Then: copy the Play app-signing SHA-256 into `apps/mobile/public/.well-known/ass
   download UI. In Play Console → Release → *Update priority* (set when creating the release): **0–3 = dismissible prompt,
   4–5 = blocking immediate update** (use 5 when an old build would break against the API). Works only for Play-installed builds.
 - Settings → *Check for updates* runs both checks on demand. Rate/feedback (`/feedback`) posts to `POST /v1/public/feedback`
-  (table `paisa.app_feedback`, read it in the Supabase dashboard).
+  (table `paisa.app_feedback`, read it in Adminer).
 
 ## Change the app from the backend (no Play release)
 
