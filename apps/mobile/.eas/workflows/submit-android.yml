@@ -4,5 +4,5 @@ jobs:
     type: submit
     params:
       platform: android
-      build_id: 09decb52-3633-4958-9480-323033c23db1
+      build_id: 02a28d86-fd29-499e-8e92-fa28e168ffff
       profile: internal
