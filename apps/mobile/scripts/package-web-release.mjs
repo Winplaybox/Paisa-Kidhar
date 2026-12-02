@@ -11,8 +11,8 @@ const { build: { base: { env: base } } } = JSON.parse(readFileSync(resolve(app, 
 const sharedKeys = [
   'EXPO_PUBLIC_API_URL',
   'EXPO_PUBLIC_WEB_URL',
-  'EXPO_PUBLIC_SUPABASE_URL',
-  'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+  'EXPO_PUBLIC_FIREBASE_API_KEY',
+  'EXPO_PUBLIC_FIREBASE_APP_ID',
   'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID',
 ];
 const env = { ...process.env, EXPO_NO_DOTENV: '1' };
