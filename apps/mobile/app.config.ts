@@ -67,7 +67,7 @@ const config: ExpoConfig = {
   slug: 'paisa-kidhar',
   owner: 'winplaybox',
   scheme: 'paisakidhar',
-  version: '1.0.0',
+  version: '1.0.1',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
