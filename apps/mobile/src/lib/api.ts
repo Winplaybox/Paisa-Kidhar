@@ -26,18 +26,12 @@ async function request<T>(path: string, { method = 'GET', body, auth = true, hea
     const { data } = await supabase.auth.getSession();
     if (data.session) h.authorization = `Bearer ${data.session.access_token}`;
   }
-  // Idempotent reads get a couple of quick retries on a network-level failure (cold start, brief blip,
-  // flaky mobile data) so the UI doesn't drop straight into an error state. Writes are never retried.
-  const attempts = method === 'GET' ? 3 : 1;
-  let res: Response | undefined;
-  for (let i = 0; i < attempts && !res; i++) {
-    try {
-      res = await fetch(`${config.apiUrl}${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-    } catch {
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 800 * (i + 1)));
-    }
+  let res: Response;
+  try {
+    res = await fetch(`${config.apiUrl}${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'offline', tr('cm_offline'));
   }
-  if (!res) throw new ApiError(0, 'offline', tr('cm_offline'));
   if (raw) return res as unknown as T;
   const text = await res.text();
   let json: any = null;
