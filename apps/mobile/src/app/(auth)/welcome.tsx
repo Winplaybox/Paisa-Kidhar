@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -39,6 +40,7 @@ export default function Welcome() {
       <Text variant="caption" muted style={{ textAlign: 'center' }}>
         {tx('wel_agree')}<Link href="/legal/terms" style={{ color: t.colors.accent }}>{tx('legal_terms')}</Link>{tx('and_word')}<Link href="/legal/privacy" style={{ color: t.colors.accent }}>{tx('legal_privacy')}</Link>{tx('wel_agree_end')}
       </Text>
+      <Text variant="caption" muted style={{ textAlign: 'center' }}>{tx('st_footer', { v: Constants.expoConfig?.version ?? '' })}</Text>
     </Screen>
   );
 }
