@@ -15,11 +15,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ... import domain
 from ...core.admob import KEY_LOOKUP_ERRORS
 from ...core.errors import AppError, NotFound
+from ...core.play import PlayClient, PlayError
 from ...core.security import Identity, current_identity, rate_limit
 from ...core.settings import Settings
 from ..deps import audit, http, owned_registry, pool, rec, settings
@@ -36,9 +37,16 @@ class CheckoutIn(BaseModel):
     registry_id: str
 
 
+class PlayVerifyIn(BaseModel):
+    registry_id: str
+    purchase_token: str = Field(min_length=20, max_length=4096)
+
+
 @router.get("/billing/plans")
 async def plans(cfg: Settings = Depends(settings)):
-    return {"payments_enabled": cfg.payments_enabled, "plans": [{
+    return {"payments_enabled": cfg.payments_enabled,
+            "play_billing": {"enabled": cfg.play_billing_enabled, "product_id": cfg.play_premium_product_id},
+            "plans": [{
         "code": "premium_registry", "name": "Premium Registry", "price_paise": cfg.premium_price_paise, "currency": "INR",
         "billing": "one-time, per registry",
         "features": ["Up to 50 goals", "5 premium themes", "No ads for you or your guests", "Custom registry link",
@@ -79,6 +87,55 @@ async def checkout(body: CheckoutIn, ident: Identity = Depends(current_identity)
     await db.execute("update paisa.orders set provider_session_id=$2 where id=$1", order["id"], data.get("session_id"))
     await audit(db, ident.user_id, "billing.checkout_created", "order", str(order["id"]))
     return {"order_id": str(order["id"]), "checkout_url": data.get("checkout_url")}
+
+
+@router.post("/billing/play/verify", dependencies=[rate_limit("play_verify", 20, 600)])
+async def play_verify(body: PlayVerifyIn, request: Request, ident: Identity = Depends(current_identity), db=Depends(pool),
+                      cfg: Settings = Depends(settings), client=Depends(http)):
+    """Activate Premium from a Google Play purchase made in the Android app.
+
+    The purchase is re-fetched from Google (never trusted from the app), must be bound to this user and registry through
+    the obfuscated account/profile ids set at purchase time, is acknowledged, and its Play orderId is stored unique.
+    """
+    if not cfg.play_billing_enabled:
+        raise AppError("Premium purchases aren't open yet.", code="payments_disabled", status=503)
+    r = await owned_registry(db, body.registry_id, ident.user_id)
+    play: PlayClient | None = request.app.state.play
+    if play is None:
+        raise AppError("Premium purchases aren't open yet.", code="payments_disabled", status=503)
+    try:
+        p = await play.get_product(client, cfg.play_package_name, cfg.play_premium_product_id, body.purchase_token)
+    except PlayError:
+        log.exception("play verify upstream error")
+        raise AppError("Couldn't confirm the purchase with Google Play. Please try again.", code="play_unavailable", status=502) from None
+    if p is None:
+        raise AppError("This purchase couldn't be found.", code="purchase_invalid", status=400)
+    state = p.get("purchaseState")
+    if state == 2:
+        return JSONResponse({"status": "pending"}, status_code=202)  # slow payment method; the app retries later
+    play_order = str(p.get("orderId") or "")
+    if state != 0 or not play_order:
+        raise AppError("This purchase isn't completed.", code="purchase_invalid", status=400)
+    if p.get("obfuscatedExternalAccountId") != ident.user_id or p.get("obfuscatedExternalProfileId") != str(r["id"]):
+        log.warning("play purchase binding mismatch order=%s", play_order)
+        raise AppError("This purchase belongs to a different account or registry.", code="purchase_mismatch", status=403)
+    async with db.acquire() as conn, conn.transaction():
+        row = await conn.fetchrow("select id, owner_id, registry_id from paisa.orders where provider='google_play' and provider_payment_id=$1 for update", play_order)
+        if row is None:
+            row = await conn.fetchrow(
+                """insert into paisa.orders(owner_id, registry_id, plan_code, amount_paise, provider, provider_payment_id, status)
+                   values ($1::uuid,$2,'premium_registry',$3,'google_play',$4,'succeeded') returning id, owner_id, registry_id""",
+                ident.user_id, r["id"], cfg.premium_price_paise, play_order)
+            await audit(conn, ident.user_id, "billing.premium_activated", "registry", str(r["id"]), {"provider": "google_play", "order_id": str(row["id"])})
+        elif str(row["owner_id"]) != ident.user_id or row["registry_id"] != r["id"]:
+            raise AppError("This purchase is already used.", code="purchase_used", status=409)
+        await conn.execute("update paisa.registries set plan='premium', premium_since=coalesce(premium_since, now()) where id=$1", r["id"])
+    if p.get("acknowledgementState") == 0:
+        try:
+            await play.acknowledge(client, cfg.play_package_name, cfg.play_premium_product_id, body.purchase_token)
+        except PlayError:
+            log.exception("play acknowledge failed order=%s", play_order)  # Premium is already active; Play retries via the app's next verify
+    return {"status": "premium", "registry_id": str(r["id"])}
 
 
 @router.get("/billing/orders/{order_id}")

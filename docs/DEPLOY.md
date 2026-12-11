@@ -64,6 +64,13 @@ Google Cloud → APIs & Services → Credentials (same project as your existing 
 3. In a test environment, set `DODO_PREMIUM_PRODUCT_ID` and `PAYMENTS_ENABLED=true`. Use a test payment and confirm the registry turns Premium.
 4. After owner approval for live payments, configure the matching live credentials, webhook and product IDs on the VPS API with `DODO_PAYMENTS_ENVIRONMENT=live_mode`. Events are filtered by `metadata.app`.
 
+## 4b. Google Play Billing (Android Premium)
+
+1. Play Console → app → Monetize → **In-app products** → create `premium_registry` (one-time, ₹499), set Active.
+2. Google Cloud: enable **Google Play Android Developer API**; create a service account; Play Console → Users and permissions → invite its email with **View financial data** and **Manage orders and subscriptions** for this app.
+3. On the VPS API env: `PLAY_BILLING_ENABLED=true`, `PLAY_PACKAGE_NAME=com.winplaybox.paisakidhar`, `PLAY_PREMIUM_PRODUCT_ID=premium_registry`, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON='<the key JSON on one line>'`. Restart the API. Apply migration `20261211000100_play_billing.sql`.
+4. Test with a licence-tester account on an internal-track build: buy, confirm the registry turns Premium and the order shows in Play Console. Refunds are not synced automatically yet: refund in Play, then set the order `refunded` and registry `plan='free'` by hand.
+
 ## 5. Android build & Play (EAS)
 
 ### Rewarded Shagun Cards and web ads

@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     premium_price_paise: int = 49900
     dodo_shagun_card_product_id: str = ""
     shagun_card_price_paise: int = 4900
+    # Google Play Billing (Android Premium). Verified server-side with the Play Developer API.
+    play_billing_enabled: bool = False
+    play_package_name: str = "com.winplaybox.paisakidhar"
+    play_premium_product_id: str = "premium_registry"
+    google_play_service_account_json: str = Field("", repr=False, description="Service account key JSON (string) with Play Developer API access")
     checkout_return_url: str = "https://paisa.winplaybox.in/billing/return"
     admob_rewarded_ad_unit_id: str = Field("", pattern=r"^(?:ca-app-pub-[0-9]+/[0-9]+)?$")
 
@@ -64,9 +69,16 @@ class Settings(BaseSettings):
             raise RuntimeError(f"payments enabled but missing: {', '.join(missing)}")
 
 
+    def assert_play_ready(self) -> None:
+        if not self.google_play_service_account_json:
+            raise RuntimeError("play billing enabled but missing: google_play_service_account_json")
+
+
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()  # type: ignore[call-arg]
     if s.payments_enabled:
         s.assert_payments_ready()
+    if s.play_billing_enabled:
+        s.assert_play_ready()
     return s

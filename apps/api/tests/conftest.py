@@ -90,7 +90,7 @@ def upstream():
 @pytest.fixture(scope="session")
 def settings(api_dsn):
     return Settings(environment="test", firebase_project_id=FIREBASE_PROJECT, database_url=api_dsn, pledge_token_secret="p" * 40,
-                    ip_hash_salt="s" * 20, payments_enabled=True, dodo_payments_api_key="dodo_test",
+                    ip_hash_salt="s" * 20, payments_enabled=True, play_billing_enabled=True, dodo_payments_api_key="dodo_test",
                     dodo_payments_webhook_key=WEBHOOK_KEY, dodo_premium_product_id="pdt_premium",
                     dodo_shagun_card_product_id="pdt_card",
                     admob_rewarded_ad_unit_id=REWARD_UNIT_ID,
@@ -109,6 +109,7 @@ async def client(settings, api_dsn, upstream):
     app.state.jwt.key_provider = local_key
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+            c.app = app  # type: ignore[attr-defined]
             yield c
 
 
@@ -137,3 +138,30 @@ def firebase_token(fb_uid, *, email=None, name=None, provider="password", projec
               "iat": now, "exp": now + 3600, "auth_time": now, "firebase": {"sign_in_provider": provider}}
     claims.update(over)
     return jwt.encode(claims, _RSA, algorithm="RS256")
+
+
+class FakePlay:
+    """Stands in for PlayClient: purchases keyed by token."""
+
+    def __init__(self):
+        self.purchases: dict[str, dict] = {}
+        self.acked: list[str] = []
+        self.fail = False
+
+    async def get_product(self, _client, _package, _product_id, token):
+        from app.core.play import PlayError
+        if self.fail:
+            raise PlayError("down")
+        return self.purchases.get(token)
+
+    async def acknowledge(self, _client, _package, _product_id, token):
+        self.acked.append(token)
+
+
+@pytest.fixture
+def play(client):
+    fake = FakePlay()
+    old = client.app.state.play
+    client.app.state.play = fake
+    yield fake
+    client.app.state.play = old
