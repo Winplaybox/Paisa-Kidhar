@@ -46,6 +46,7 @@ const plugins: ExpoConfig['plugins'] = [
     },
   ],
   'expo-sharing',
+  ['expo-iap', { android: { store: 'play' } }], // Google Play Billing (Premium unlock on Android)
   '@react-native-firebase/app',
   '@react-native-firebase/app-check',
   '@react-native-firebase/crashlytics',

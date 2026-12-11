@@ -94,7 +94,7 @@ export type PublicRegistry = {
   wishes: { name: string | null; message: string; at: string; card?: boolean }[];
 };
 export type Pledge = { reference: string; token: string; status: ContributionStatus; amount_paise: number; goal_title: string; payee_name: string; upi_vpa: string; upi_link: string };
-export type Plans = { payments_enabled: boolean; plans: { code: string; name: string; price_paise: number; billing: string; features: string[] }[];
+export type Plans = { payments_enabled: boolean; play_billing?: { enabled: boolean; product_id: string }; plans: { code: string; name: string; price_paise: number; billing: string; features: string[] }[];
   shagun_card?: { enabled: boolean; rewarded_enabled?: boolean; price_paise: number; designs: string[]; occasions?: string[]; languages?: string[] } };
 export type CardStyleInput = {
   template?: string; occasion?: string; palette?: number; lang?: string; recipient?: string | null; event_date?: string | null; sender?: string | null; blessing?: string | null;
@@ -157,6 +157,8 @@ export const api = {
     request<ShagunCard>(`/v1/public/cards/${id}`, { method: 'PATCH', body: { edit_key: editKey, ...style }, auth: false }),
   card: (id: string) => request<ShagunCard>(`/v1/public/cards/${id}`, { auth: false }),
   checkout: (registry_id: string) => request<{ order_id: string; checkout_url: string }>('/v1/billing/checkout', { method: 'POST', body: { registry_id } }),
+  playVerify: (registry_id: string, purchase_token: string) =>
+    request<{ status: 'premium' | 'pending'; registry_id?: string }>('/v1/billing/play/verify', { method: 'POST', body: { registry_id, purchase_token } }),
   order: (id: string) => request<{ status: string; registry_id: string }>(`/v1/billing/orders/${id}`),
 
   adminMetrics: () => request<AdminMetrics>('/v1/admin/metrics'),

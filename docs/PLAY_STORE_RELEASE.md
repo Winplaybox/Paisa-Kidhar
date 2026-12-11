@@ -63,7 +63,7 @@ Encrypted in transit: Yes. Users can request deletion: Yes. Payment info (cards/
 ## Policy notes (read before submitting)
 
 1. **Guest gifts** are UPI deep links (`upi://pay`) into the guest's own UPI app — peer-to-peer transfers, not purchases inside the app. Not subject to Play Billing.
-2. **Premium and paid Shagun Cards** are digital feature unlocks. The current Android profile keeps `EXPO_PUBLIC_ANDROID_EXTERNAL_BILLING=false`, even when web checkout is enabled. Keep it false for Play releases unless the distribution and billing integration have been approved under [Google Play's Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738).
+2. **Premium (Android)** is sold through **Google Play Billing** (one-time in-app product `premium_registry`, ₹499). The app never uses Dodo for Premium on Android. The purchase token is verified server-side (`POST /v1/billing/play/verify`), bound to the user and registry, then acknowledged. Premium on the **web** uses Dodo Payments. **Paid Shagun Cards** stay web-only: the Android profile keeps `EXPO_PUBLIC_ANDROID_EXTERNAL_BILLING=false` unless the distribution and billing integration have been approved under [Google Play's Payments policy](https://support.google.com/googleplay/android-developer/answer/9858738).
 3. Never claim approval until Play Console shows the release as *Available*.
 
 ## Release steps

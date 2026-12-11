@@ -17,6 +17,7 @@ from .api.v1 import admin, auth, billing, contributions, events, health, insight
 from .core import errors
 from .core.admob import AdMobVerifier
 from .core.appcheck import AppCheckVerifier
+from .core.play import PlayClient
 from .core.security import JwtVerifier, RateLimiter
 from .core.settings import Settings, get_settings
 
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None, *, pool_factory=None, http_fact
     app.state.limiter = RateLimiter()
     app.state.appcheck = AppCheckVerifier(settings)
     app.state.admob = AdMobVerifier()
+    app.state.play = PlayClient(settings.google_play_service_account_json) if settings.google_play_service_account_json else None
 
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=False,
                        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
