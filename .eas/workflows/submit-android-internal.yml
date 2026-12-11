@@ -1,0 +1,8 @@
+name: Submit Android build to Google Play (internal, draft)
+jobs:
+  submit:
+    type: submit
+    params:
+      platform: android
+      build_id: 8772c975-869a-4bf9-a455-42fcfed33c00
+      profile: internal
